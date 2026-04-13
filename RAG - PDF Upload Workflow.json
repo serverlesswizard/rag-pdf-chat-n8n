@@ -1,0 +1,483 @@
+{
+  "name": "RAG - PDF Upload Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "IT Policies",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "itpolicy",
+              "fieldType": "file",
+              "acceptFileTypes": ".pdf"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "ce28bccd-367d-41f4-bb04-1bf010f25946",
+      "name": "On form submission",
+      "webhookId": "febcc65c-8636-4630-9696-2cd187d42b6f"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "itpolicy",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        192,
+        0
+      ],
+      "id": "d2168ede-237c-406d-8e0b-f7dd50ce4b14",
+      "name": "Extract from PDF"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4bc0cf49-0e72-435d-bef4-b0ce51074923",
+              "name": "userQuery",
+              "value": "=={{ $json.chunkText }}",
+              "type": "string"
+            },
+            {
+              "id": "4bc0cf49-0e72-435d-bef4-b0ce51074924",
+              "name": "docId",
+              "value": "={{ $json.chunkId }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        832,
+        16
+      ],
+      "id": "617eba4d-fb3d-4a1c-869e-c48e0da66286",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://embeddings-server:80/embeddings",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "input",
+              "value": "={{ $json.userQuery }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1008,
+        16
+      ],
+      "id": "9e8bb0dd-93ea-45be-8508-b40bbb8e0697",
+      "name": "Get Embeddings"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n-rag-hf-yv6s3ox.svc.aped-4627-b74a.pinecone.io/vectors/upsert",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Api-Key",
+              "value": "pcsk_3MnnDP_RP8jasKBz7vfZmfuecGb7MzYq4bLfFxoaQgPkQc6UgJemaxZ6ZUyzUjpxf5Ejzx"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1440,
+        16
+      ],
+      "id": "bd5a309e-c5d8-4dba-b7f5-3f0f239e1c78",
+      "name": "Upsert to Pinecone"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst embedding = data.data[0].embedding;\nconst userQuery = $('Edit Fields').item.json.userQuery;\n\nreturn [{\n  json: {\n    vectors: [{\n      id: `chunk_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,\n      values: embedding,\n      metadata: {\n        text: userQuery.substring(0, 1000)\n      }\n    }],\n    namespace: \"itpolicy\"\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1232,
+        16
+      ],
+      "id": "0da9dbe3-9ddd-43ed-833c-1526adf82811",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "93a309a3-e28a-4ec7-8c6c-2751ba5c2f4c",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        48,
+        320
+      ],
+      "id": "2291300e-c7e0-482b-a8da-bec6f982c699",
+      "name": "Webhook",
+      "webhookId": "93a309a3-e28a-4ec7-8c6c-2751ba5c2f4c"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.choices[0].message.content }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1312,
+        320
+      ],
+      "id": "49f8768f-9d0e-4e09-93a5-15c0f667e18f",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst embedding = data.data[0].embedding;\n\nreturn [{\n  json: {\n    embedding: embedding,\n    question: $('Webhook').first().json.body.question\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        320
+      ],
+      "id": "ba0f4727-c730-484e-b5da-a876d82a067f",
+      "name": "Extract Embedding"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://embeddings-server:80/embeddings",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "input",
+              "value": "=={{ $json.question }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        256,
+        320
+      ],
+      "id": "dff52c9f-8af7-4379-b2a5-87958253dd44",
+      "name": "Get Embeddings1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n-rag-hf-yv6s3ox.svc.aped-4627-b74a.pinecone.io/query",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Api-Key",
+              "value": "pcsk_3MnnDP_RP8jasKBz7vfZmfuecGb7MzYq4bLfFxoaQgPkQc6UgJemaxZ6ZUyzUjpxf5Ejzx"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ \"vector\": $json.embedding, \"topK\": 3, \"includeMetadata\": true, \"namespace\": \"itpolicy\" }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        672,
+        320
+      ],
+      "id": "8704547d-cd62-4b45-a013-bda0710615bf",
+      "name": "Query Pinecone"
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = $input.first().json.matches;\nconst context = results.map(r => r.metadata.text).join('\\n\\n');\nconst question = $('Extract Embedding').first().json.question;\n\nreturn [{\n  json: {\n    context: context,\n    question: question\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        320
+      ],
+      "id": "2c96cf20-ea8d-4e4c-96e8-9bf82bab9626",
+      "name": "Extract Context"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ \"model\": \"llama-3.3-70b-versatile\", \"messages\": [{ \"role\": \"system\", \"content\": \"You are a helpful assistant. Answer the question based on the context provided.\" }, { \"role\": \"user\", \"content\": \"Context: \" + $json.context + \"\\n\\nQuestion: \" + $json.question }] }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1088,
+        320
+      ],
+      "id": "12df7e68-adbc-4b90-b036-d1fcc3dd0e59",
+      "name": "Groq LLM",
+      "credentials": {
+        "groqApi": {
+          "id": "CxxjGFGW3GzEt9FZ",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = $input.first().json.text;\nconst chunkSize = 1000;\nconst overlap = 100;\nconst chunks = [];\n\nfor (let i = 0; i < text.length; i += chunkSize - overlap) {\n  const chunk = text.slice(i, i + chunkSize)\n    .replace(/\\n/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n    \n  if (chunk.length > 50) {\n    chunks.push({\n      json: {\n        chunkText: chunk,\n        chunkId: `chunk_${i}_${Math.random().toString(36).substr(2, 9)}`\n      }\n    });\n  }\n}\n\nreturn chunks;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        384,
+        0
+      ],
+      "id": "078be50a-504e-486c-8598-c0de82cd3dbd",
+      "name": "Split into Chunks"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        592,
+        0
+      ],
+      "id": "5d1c559b-5557-43ca-95ea-f7e6825b6821",
+      "name": "Loop Over Items"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Extract from PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from PDF": {
+      "main": [
+        [
+          {
+            "node": "Split into Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Get Embeddings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Embeddings": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Upsert to Pinecone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Get Embeddings1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Embedding": {
+      "main": [
+        [
+          {
+            "node": "Query Pinecone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Embeddings1": {
+      "main": [
+        [
+          {
+            "node": "Extract Embedding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Pinecone": {
+      "main": [
+        [
+          {
+            "node": "Extract Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Context": {
+      "main": [
+        [
+          {
+            "node": "Groq LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq LLM": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split into Chunks": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert to Pinecone": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "f5839cb8-d077-4299-9f0c-842475cf37f0",
+  "meta": {
+    "instanceId": "3f6d988c74438cc902e682ff55e4847ea5e68583da54fe213eb3c05922ca54d1"
+  },
+  "id": "7TXCJftH0F2WzgEn",
+  "tags": []
+}
